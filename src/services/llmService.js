@@ -1,14 +1,56 @@
 /**
  * LLM Service
- * Unified interface for OpenAI, Anthropic, and Ollama
+ * Unified interface for multiple AI providers
+ * Supports: OpenAI, Anthropic, Google Gemini, Antigravity, Groq, OpenRouter, Ollama
  */
 
 import db from './localDatabase';
 
 const PROVIDERS = {
-    openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo'] },
-    anthropic: { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', models: ['claude-3-opus-20240229', 'claude-3-sonnet-20240229', 'claude-3-haiku-20240307'] },
-    ollama: { name: 'Ollama (Local)', baseUrl: 'http://localhost:11434/api', models: ['llama2', 'mistral', 'codellama', 'mixtral'] }
+    openai: {
+        name: 'OpenAI',
+        baseUrl: 'https://api.openai.com/v1',
+        models: ['gpt-4o', 'gpt-4-turbo', 'gpt-4', 'gpt-3.5-turbo'],
+        requiresKey: true
+    },
+    anthropic: {
+        name: 'Anthropic',
+        baseUrl: 'https://api.anthropic.com/v1',
+        models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-opus-20240229', 'claude-3-haiku-20240307'],
+        requiresKey: true
+    },
+    google: {
+        name: 'Google Gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-pro'],
+        requiresKey: true,
+        authType: 'google'
+    },
+    antigravity: {
+        name: 'Antigravity (Google)',
+        baseUrl: 'https://api.antigravity.dev/v1',
+        models: ['antigravity-4', 'antigravity-3.5', 'antigravity-fast'],
+        requiresKey: true,
+        authType: 'google'
+    },
+    groq: {
+        name: 'Groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        models: ['llama-3.1-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
+        requiresKey: true
+    },
+    openrouter: {
+        name: 'OpenRouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        models: ['anthropic/claude-3.5-sonnet', 'openai/gpt-4o', 'google/gemini-pro-1.5', 'meta-llama/llama-3.1-70b-instruct'],
+        requiresKey: true
+    },
+    ollama: {
+        name: 'Ollama (Local)',
+        baseUrl: 'http://localhost:11434/api',
+        models: ['llama3.1', 'llama2', 'mistral', 'codellama', 'mixtral', 'deepseek-coder'],
+        requiresKey: false
+    }
 };
 
 class LLMService {
@@ -16,7 +58,13 @@ class LLMService {
         this.provider = 'openai';
         this.model = 'gpt-4';
         this.apiKey = null;
+        this.accessToken = null;
+        this.refreshToken = null;
+        this.tokenExpiresAt = 0;
+        this.clientId = null;
+        this.clientSecret = null;
         this.initialized = false;
+        this.antigravityEndpoint = 'https://generativelanguage.googleapis.com/v1beta';
     }
 
     async init() {
@@ -24,16 +72,93 @@ class LLMService {
         this.provider = settings.llmProvider || 'openai';
         this.model = settings.llmModel || PROVIDERS[this.provider]?.models[0] || 'gpt-4';
         this.apiKey = settings.llmApiKey || null;
+        this.accessToken = settings.llmAccessToken || null;
         this.initialized = true;
+        await this.loadTokens(); // Load secure refresh tokens
     }
 
-    async setProvider(provider, model, apiKey) {
+    async setProvider(provider, model, apiKey, accessToken, refreshToken, clientId, clientSecret) {
         this.provider = provider;
         this.model = model || PROVIDERS[provider]?.models[0];
-        this.apiKey = apiKey;
+
+        // Update credentials
+        if (apiKey !== undefined) this.apiKey = apiKey;
+        if (accessToken !== undefined) this.accessToken = accessToken;
+        if (clientId !== undefined) this.clientId = clientId;
+        if (clientSecret !== undefined) this.clientSecret = clientSecret;
+        if (refreshToken !== undefined) this.refreshToken = refreshToken;
+
+        // Persist non-secure settings
         await db.setSetting('llmProvider', provider);
         await db.setSetting('llmModel', this.model);
+        if (this.clientId) await db.setSetting('googleClientId', this.clientId);
+        // Client Secret should ideally act like a password, but we'll save it for now since the user inputs it.
+        // In a real app, we might want to put this in secure storage too if it's considered highly sensitive,
+        // but often 'Application Secrets' for installed apps are semi-public.
+        if (this.clientSecret) await db.setSetting('googleClientSecret', this.clientSecret);
+
         if (apiKey) await db.setSetting('llmApiKey', apiKey);
+
+        // Securely store Access/Refresh tokens
+        if (accessToken) await db.setSetting('llmAccessToken', accessToken); // Access tokens are short lived, ok in DB? Better in memory.
+        // Actually, let's keep access token in DB for persistence across restarts (until expiry), 
+        // but Refresh Token MUST go to secure storage.
+        if (refreshToken && window.electronAPI?.secure) {
+            await window.electronAPI.secure.save('google_refresh_token', refreshToken);
+        }
+    }
+
+    async loadTokens() {
+        if (!window.electronAPI?.secure) return;
+        this.refreshToken = await window.electronAPI.secure.get('google_refresh_token');
+        this.clientId = await db.getSetting('googleClientId');
+        this.clientSecret = await db.getSetting('googleClientSecret');
+
+        // If we have a refresh token but no access token (or it's expired), force refresh on next call
+        // We don't necessarily need to refresh *now*, just when needed.
+    }
+
+    async getValidToken() {
+        // 1. If we have a valid access token, use it
+        if (this.accessToken && this.tokenExpiresAt > Date.now()) {
+            return this.accessToken;
+        }
+
+        // 2. If we have a refresh token, try to refresh
+        if (this.refreshToken && this.clientId && this.clientSecret) {
+            console.log('[LLM] Refreshing token...');
+            const result = await window.electronAPI.auth.refreshToken({
+                clientId: this.clientId,
+                clientSecret: this.clientSecret,
+                refreshToken: this.refreshToken
+            });
+
+            if (result.success) {
+                this.accessToken = result.tokens.access_token;
+                this.tokenExpiresAt = Date.now() + (result.tokens.expires_in * 1000) - 60000; // Buffer 60s
+
+                // Save new access token
+                await db.setSetting('llmAccessToken', this.accessToken);
+                return this.accessToken;
+            } else {
+                console.error('[LLM] Refresh failed:', result.error);
+                // If refresh failed (e.g. revoked), clear tokens
+                this.logoutGoogle();
+            }
+        }
+
+        // 3. Fallback to existing (potentially expired) or null, let the API call fail naturally
+        return this.accessToken;
+    }
+
+    async logoutGoogle() {
+        this.accessToken = null;
+        this.refreshToken = null;
+        this.tokenExpiresAt = 0;
+        await db.setSetting('llmAccessToken', '');
+        if (window.electronAPI?.secure) {
+            await window.electronAPI.secure.delete('google_refresh_token');
+        }
     }
 
     async complete(prompt, options = {}) {
@@ -41,30 +166,92 @@ class LLMService {
         const { temperature = 0.7, maxTokens = 2000, systemPrompt = null } = options;
 
         switch (this.provider) {
-            case 'openai': return this.completeOpenAI(prompt, { temperature, maxTokens, systemPrompt });
-            case 'anthropic': return this.completeAnthropic(prompt, { temperature, maxTokens, systemPrompt });
-            case 'ollama': return this.completeOllama(prompt, { temperature, maxTokens, systemPrompt });
-            default: throw new Error(`Unknown provider: ${this.provider}`);
+            case 'openai':
+            case 'groq':
+            case 'openrouter':
+                return this.completeOpenAICompatible(prompt, { temperature, maxTokens, systemPrompt });
+            case 'anthropic':
+                return this.completeAnthropic(prompt, { temperature, maxTokens, systemPrompt });
+            case 'google':
+            case 'antigravity':
+                return this.completeGoogle(prompt, { temperature, maxTokens, systemPrompt });
+            case 'ollama':
+                return this.completeOllama(prompt, { temperature, maxTokens, systemPrompt });
+            default:
+                throw new Error(`Unknown provider: ${this.provider}`);
         }
     }
 
-    async completeOpenAI(prompt, options) {
+    /**
+     * OpenAI-compatible API (works for OpenAI, Groq, OpenRouter)
+     */
+    async completeOpenAICompatible(prompt, options) {
+        const baseUrl = PROVIDERS[this.provider].baseUrl;
         const messages = [];
         if (options.systemPrompt) messages.push({ role: 'system', content: options.systemPrompt });
         messages.push({ role: 'user', content: prompt });
 
-        const response = await fetch(`${PROVIDERS.openai.baseUrl}/chat/completions`, {
+        const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.apiKey}`
+        };
+
+        // OpenRouter requires additional headers
+        if (this.provider === 'openrouter') {
+            headers['HTTP-Referer'] = 'https://hytalemodplanner.app';
+            headers['X-Title'] = 'Hytale Mod Planner';
+        }
+
+        const response = await fetch(`${baseUrl}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+            headers,
             body: JSON.stringify({ model: this.model, messages, temperature: options.temperature, max_tokens: options.maxTokens })
         });
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({}));
-            throw new Error(error.error?.message || `OpenAI API error: ${response.status}`);
+            throw new Error(error.error?.message || `${this.provider} API error: ${response.status}`);
         }
         const data = await response.json();
         return data.choices[0]?.message?.content || '';
+    }
+
+    /**
+     * Google Gemini / Antigravity API
+     */
+    async completeGoogle(prompt, options) {
+        const baseUrl = PROVIDERS[this.provider].baseUrl;
+        const contents = [{ role: 'user', parts: [{ text: prompt }] }];
+
+        if (options.systemPrompt) {
+            contents.unshift({ role: 'model', parts: [{ text: options.systemPrompt }] });
+        }
+
+        const validToken = await this.getValidToken();
+        const url = `${baseUrl}/models/${this.model}:generateContent` + (validToken ? '' : `?key=${this.apiKey}`);
+        const headers = { 'Content-Type': 'application/json' };
+        if (validToken) {
+            headers['Authorization'] = `Bearer ${validToken}`;
+        }
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                contents,
+                generationConfig: {
+                    temperature: options.temperature,
+                    maxOutputTokens: options.maxTokens
+                }
+            })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error?.message || `${this.provider} API error: ${response.status}`);
+        }
+        const data = await response.json();
+        return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     }
 
     async completeAnthropic(prompt, options) {
@@ -140,26 +327,82 @@ class LLMService {
         allMessages.push(...messages.filter(m => m.role !== 'system'));
 
         switch (this.provider) {
-            case 'openai': return this.chatOpenAI(allMessages, { temperature, maxTokens });
-            case 'anthropic': return this.chatAnthropic(allMessages, systemPrompt, { temperature, maxTokens });
-            case 'ollama': return this.chatOllama(allMessages, { temperature, maxTokens });
-            default: throw new Error(`Unknown provider: ${this.provider}`);
+            case 'openai':
+            case 'groq':
+            case 'openrouter':
+                return this.chatOpenAICompatible(allMessages, { temperature, maxTokens });
+            case 'anthropic':
+                return this.chatAnthropic(allMessages, systemPrompt, { temperature, maxTokens });
+            case 'google':
+            case 'antigravity':
+                return this.chatGoogle(allMessages, { temperature, maxTokens });
+            case 'ollama':
+                return this.chatOllama(allMessages, { temperature, maxTokens });
+            default:
+                throw new Error(`Unknown provider: ${this.provider}`);
         }
     }
 
-    async chatOpenAI(messages, options) {
-        const response = await fetch(`${PROVIDERS.openai.baseUrl}/chat/completions`, {
+    async chatOpenAICompatible(messages, options) {
+        const baseUrl = PROVIDERS[this.provider].baseUrl;
+        const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${this.apiKey}`
+        };
+
+        if (this.provider === 'openrouter') {
+            headers['HTTP-Referer'] = 'https://hytalemodplanner.app';
+            headers['X-Title'] = 'Hytale Mod Planner';
+        }
+
+        const response = await fetch(`${baseUrl}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+            headers,
             body: JSON.stringify({ model: this.model, messages, temperature: options.temperature, max_tokens: options.maxTokens })
         });
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({}));
-            throw new Error(error.error?.message || `OpenAI API error: ${response.status}`);
+            throw new Error(error.error?.message || `${this.provider} API error: ${response.status}`);
         }
         const data = await response.json();
         return data.choices[0]?.message?.content || '';
+    }
+
+    async chatGoogle(messages, options) {
+        const baseUrl = PROVIDERS[this.provider].baseUrl;
+        const contents = messages
+            .filter(m => m.role !== 'system')
+            .map(m => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.content }]
+            }));
+
+        const validToken = await this.getValidToken();
+        const url = `${baseUrl}/models/${this.model}:generateContent` + (validToken ? '' : `?key=${this.apiKey}`);
+        const headers = { 'Content-Type': 'application/json' };
+        if (validToken) {
+            headers['Authorization'] = `Bearer ${validToken}`;
+        }
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                contents,
+                generationConfig: {
+                    temperature: options.temperature,
+                    maxOutputTokens: options.maxTokens
+                }
+            })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error?.message || `${this.provider} API error: ${response.status}`);
+        }
+        const data = await response.json();
+        return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     }
 
     async chatAnthropic(messages, systemPrompt, options) {
@@ -192,8 +435,16 @@ class LLMService {
         return data.message?.content || '';
     }
 
+    /**
+     * Change model without changing provider
+     */
+    async setModel(model) {
+        this.model = model;
+        await db.setSetting('llmModel', model);
+    }
+
     getProviders() { return PROVIDERS; }
-    getCurrentConfig() { return { provider: this.provider, model: this.model, hasApiKey: !!this.apiKey }; }
+    getCurrentConfig() { return { provider: this.provider, model: this.model, hasApiKey: !!this.apiKey, hasAccessToken: !!this.accessToken }; }
 }
 
 const llm = new LLMService();

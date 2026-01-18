@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FolderOpen, Compass, Lightbulb, Package, Settings, Code, Download, ChevronRight, Sparkles } from 'lucide-react';
+import { FolderOpen, Compass, Lightbulb, Package, Settings, Code, Download, ChevronRight, ChevronLeft, Sparkles, Menu, TrendingUp, Archive } from 'lucide-react';
 import IdeaDiscovery from '@components/IdeaDiscovery/IdeaDiscovery';
 import IdeaMaker from '@components/IdeaMaker/IdeaMaker';
 import AssetPlanner from '@components/AssetPlanner/AssetPlanner';
@@ -8,6 +8,8 @@ import ExportManager from '@components/ExportManager/ExportManager';
 import SettingsPanel from '@components/SettingsPanel/SettingsPanel';
 import ProjectManager from '@components/ProjectManager/ProjectManager';
 import ScriptEditor from '@components/ScriptEditor/ScriptEditor';
+import InsightsHub from '@components/InsightsHub/InsightsHub';
+import AssetLibrary from '@components/AssetLibrary/AssetLibrary';
 import AIAssistant from '@components/AIAssistant/AIAssistant';
 import { ChatContextProvider } from '@context/ChatContext';
 
@@ -35,6 +37,7 @@ function App() {
     const [currentStep, setCurrentStep] = useState(0);
     const [project, setProject] = useState(DEFAULT_PROJECT);
     const [showSettings, setShowSettings] = useState(false);
+    const [sidebarOpen, setSidebarOpen] = useState(true);
     const [appInfo, setAppInfo] = useState({ version: '4.0.0', isDev: true });
 
     useEffect(() => {
@@ -60,6 +63,15 @@ function App() {
     };
 
     const renderStep = () => {
+        // Handle special pages
+        if (typeof currentStep === 'string') {
+            switch (currentStep) {
+                case 'insights': return <InsightsHub project={project} updateProject={updateProject} />;
+                case 'library': return <AssetLibrary project={project} updateProject={updateProject} />;
+                default: return null;
+            }
+        }
+        // Handle standard wizard steps
         switch (STEPS[currentStep].id) {
             case 'projects': return <ProjectManager onSelectProject={handleSelectProject} onNewProject={handleNewProject} currentProject={project} />;
             case 'discover': return <IdeaDiscovery project={project} updateProject={updateProject} onNext={nextStep} />;
@@ -72,57 +84,153 @@ function App() {
         }
     };
 
+    const getStepInfo = () => {
+        if (typeof currentStep === 'string') {
+            const pages = {
+                insights: { name: 'Insights Hub', description: 'Analytics, Trends & Templates' },
+                library: { name: 'Asset Library', description: 'Your saved assets across all projects' }
+            };
+            return pages[currentStep] || { name: '', description: '' };
+        }
+        return STEPS[currentStep];
+    };
+
+    const currentStepInfo = getStepInfo();
+
     return (
-        <ChatContextProvider project={project} currentStep={STEPS[currentStep]} updateProject={updateProject}>
-            <div className="app-container">
-                {/* Sidebar */}
-                <aside className="sidebar">
-                    <div style={{ marginBottom: 'var(--space-xl)' }}>
-                        <div className="flex items-center gap-sm" style={{ marginBottom: 'var(--space-xs)' }}>
-                            <Sparkles size={24} style={{ color: 'var(--color-accent-primary)' }} />
-                            <h1 style={{ fontSize: 'var(--font-size-lg)', fontWeight: '600' }}>Hytale Mod Planner</h1>
-                        </div>
-                        <p className="text-sm text-muted">Plan • Create • Export</p>
+        <ChatContextProvider project={project} currentStep={currentStepInfo} updateProject={updateProject}>
+            <div className="app-container" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
+
+                {/* Top Navigation Bar */}
+                <header style={{
+                    position: 'fixed',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: '64px',
+                    background: 'var(--color-bg-secondary)',
+                    borderBottom: '1px solid var(--color-border-default)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '0 var(--space-lg)',
+                    zIndex: 300,
+                    gap: 'var(--space-lg)'
+                }}>
+                    {/* Logo */}
+                    <div className="flex items-center gap-sm" style={{ flexShrink: 0 }}>
+                        <button
+                            onClick={() => setSidebarOpen(!sidebarOpen)}
+                            className="btn btn-ghost btn-icon"
+                            style={{ marginRight: 'var(--space-sm)' }}
+                        >
+                            <Menu size={20} />
+                        </button>
+                        <Sparkles size={24} style={{ color: 'var(--color-accent-primary)' }} />
+                        <h1 style={{ fontSize: 'var(--font-size-base)', fontWeight: '600' }}>Hytale Mod Planner</h1>
                     </div>
 
-                    <nav style={{ flex: 1 }}>
+                    {/* Step Tabs */}
+                    <nav style={{
+                        display: 'flex',
+                        gap: 'var(--space-xs)',
+                        flex: 1,
+                        overflowX: 'auto',
+                        padding: 'var(--space-xs) 0'
+                    }}>
                         {STEPS.map((step, index) => {
                             const Icon = step.icon;
                             const isActive = index === currentStep;
-                            const isCompleted = index < currentStep;
+                            const isCompleted = typeof currentStep === 'number' && index < currentStep;
                             return (
-                                <button key={step.id} onClick={() => goToStep(index)} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)', width: '100%', padding: 'var(--space-md)', marginBottom: 'var(--space-xs)', background: isActive ? 'rgba(99, 102, 241, 0.1)' : 'transparent', border: 'none', borderRadius: 'var(--radius-md)', cursor: 'pointer', transition: 'all var(--transition-base)', borderLeft: isActive ? '3px solid var(--color-accent-primary)' : '3px solid transparent' }}>
-                                    <div style={{ width: '36px', height: '36px', borderRadius: 'var(--radius-md)', background: isActive ? 'var(--gradient-primary)' : isCompleted ? 'var(--color-accent-success)' : 'var(--color-bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                        <Icon size={18} style={{ color: isActive || isCompleted ? 'white' : 'var(--color-text-muted)' }} />
-                                    </div>
-                                    <div style={{ textAlign: 'left' }}>
-                                        <p style={{ color: isActive ? 'var(--color-text-primary)' : 'var(--color-text-secondary)', fontWeight: isActive ? '500' : '400', fontSize: 'var(--font-size-sm)' }}>{step.name}</p>
-                                        <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-xs)' }}>{step.description}</p>
-                                    </div>
-                                    {isActive && <ChevronRight size={18} style={{ marginLeft: 'auto', color: 'var(--color-accent-primary)' }} />}
+                                <button
+                                    key={step.id}
+                                    onClick={() => goToStep(index)}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 'var(--space-xs)',
+                                        padding: 'var(--space-sm) var(--space-md)',
+                                        background: isActive ? 'var(--gradient-primary)' : 'transparent',
+                                        border: 'none',
+                                        borderRadius: 'var(--radius-md)',
+                                        cursor: 'pointer',
+                                        transition: 'all var(--transition-base)',
+                                        whiteSpace: 'nowrap',
+                                        color: isActive ? 'white' : isCompleted ? 'var(--color-accent-success)' : 'var(--color-text-secondary)'
+                                    }}
+                                >
+                                    <Icon size={16} />
+                                    <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: isActive ? '500' : '400' }}>{step.name}</span>
                                 </button>
                             );
                         })}
                     </nav>
 
-                    {/* Footer */}
+                    {/* Right Actions */}
+                    <div className="flex items-center gap-sm" style={{ flexShrink: 0 }}>
+                        <span className="badge">{appInfo.isDev ? 'DEV' : `v${appInfo.version}`}</span>
+                        <button className="btn btn-ghost btn-icon" onClick={() => setShowSettings(true)} title="Settings">
+                            <Settings size={20} />
+                        </button>
+                    </div>
+                </header>
+
+                {/* Sidebar (Dashboard) */}
+                <aside style={{
+                    position: 'fixed',
+                    top: '64px',
+                    left: sidebarOpen ? 0 : '-240px',
+                    width: '220px',
+                    height: 'calc(100vh - 64px)',
+                    background: 'var(--color-bg-secondary)',
+                    borderRight: '1px solid var(--color-border-default)',
+                    padding: 'var(--space-lg)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    transition: 'left 0.3s ease-in-out',
+                    zIndex: 200
+                }}>
+                    <div style={{ flex: 1 }}>
+                        <h3 style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)', marginBottom: 'var(--space-md)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            Dashboard
+                        </h3>
+
+                        {/* Dashboard placeholder items */}
+                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => goToStep(0)}>
+                            <FolderOpen size={18} />Projects
+                        </button>
+                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => setCurrentStep('library')}>
+                            <Archive size={18} />Asset Library
+                        </button>
+                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => setCurrentStep('insights')}>
+                            <TrendingUp size={18} />Insights Hub
+                        </button>
+                    </div>
+
+                    {/* Sidebar Footer */}
                     <div style={{ borderTop: '1px solid var(--color-border-default)', paddingTop: 'var(--space-md)' }}>
-                        <button className="btn btn-ghost w-full" onClick={() => setShowSettings(true)}><Settings size={18} />Settings</button>
-                        <p className="text-sm text-muted text-center" style={{ marginTop: 'var(--space-sm)' }}>v{appInfo.version} {appInfo.isDev && <span className="badge">DEV</span>}</p>
+                        <p className="text-xs text-muted text-center">v{appInfo.version}</p>
                     </div>
                 </aside>
 
                 {/* Main Content */}
-                <main className="main-content">
-                    <header style={{ marginBottom: 'var(--space-xl)' }}>
-                        <h2 style={{ fontSize: 'var(--font-size-2xl)', marginBottom: 'var(--space-xs)' }}>{STEPS[currentStep].name}</h2>
-                        <p className="text-muted">Step {currentStep + 1} of {STEPS.length}</p>
-                    </header>
+                <main style={{
+                    marginTop: '64px',
+                    marginLeft: sidebarOpen ? '220px' : '0',
+                    transition: 'margin-left 0.3s ease-in-out',
+                    padding: 'var(--space-xl)',
+                    minHeight: 'calc(100vh - 64px)'
+                }}>
+                    <div style={{ marginBottom: 'var(--space-lg)' }}>
+                        <h2 style={{ fontSize: 'var(--font-size-2xl)', marginBottom: 'var(--space-xs)' }}>{currentStepInfo.name}</h2>
+                        <p className="text-muted">{currentStepInfo.description}</p>
+                    </div>
                     {renderStep()}
                 </main>
 
                 {/* Settings Modal */}
                 {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
+
 
                 {/* AI Assistant */}
                 <AIAssistant />

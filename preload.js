@@ -30,12 +30,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
         getDataDir: () => ipcRenderer.invoke('app:getDataDir'),
         getVersion: () => ipcRenderer.invoke('app:getVersion'),
         isDev: () => ipcRenderer.invoke('app:isDev'),
-        exportZip: (projectData) => ipcRenderer.invoke('app:exportZip', projectData)
+        exportZip: (projectData) => ipcRenderer.invoke('app:exportZip', projectData),
+        fetchUrl: (url, options) => ipcRenderer.invoke('app:fetch-url', url, options)
     },
 
     // Process Management
     process: {
         spawn: (command, args, options) => ipcRenderer.invoke('process:spawn', command, args, options)
+    },
+
+    // Authentication
+    auth: {
+        loginGoogle: (args) => ipcRenderer.invoke('auth:google', args),
+        refreshToken: (args) => ipcRenderer.invoke('auth:refresh', args)
+    },
+
+    // Secure Storage
+    secure: {
+        save: (account, password) => ipcRenderer.invoke('secure:save', account, password),
+        get: (account) => ipcRenderer.invoke('secure:get', account),
+        delete: (account) => ipcRenderer.invoke('secure:delete', account)
     }
 });
 

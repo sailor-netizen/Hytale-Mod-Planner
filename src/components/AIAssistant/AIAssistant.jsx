@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Trash2, Loader2, ChevronDown, Settings, Download, Paperclip } from 'lucide-react';
+import { MessageSquare, X, Send, Trash2, Loader2, ChevronDown, Settings, Download, Paperclip, Cpu, Thermometer, Copy, Check, RotateCcw } from 'lucide-react';
 import { useChatContext, PERSONAS } from '@context/ChatContext';
 import llm from '@services/llmService';
 
@@ -23,8 +23,22 @@ function AIAssistant() {
     const [inputValue, setInputValue] = useState('');
     const [isTyping, setIsTyping] = useState(false);
     const [showPersonaMenu, setShowPersonaMenu] = useState(false);
+    const [showModelMenu, setShowModelMenu] = useState(false);
+    const [currentModel, setCurrentModel] = useState(null);
+    const [temperature, setTemperature] = useState(0.7);
+    const [copiedId, setCopiedId] = useState(null);
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
+
+    // Load current LLM config
+    useEffect(() => {
+        async function loadConfig() {
+            await llm.init();
+            const config = llm.getCurrentConfig();
+            setCurrentModel({ provider: config.provider, model: config.model });
+        }
+        loadConfig();
+    }, []);
 
     // Auto-scroll to bottom on new messages
     useEffect(() => {
@@ -56,6 +70,46 @@ function AIAssistant() {
         e.dataTransfer.dropEffect = 'copy';
     };
 
+    // Switch model dynamically
+    const handleModelChange = async (model) => {
+        await llm.setModel(model);
+        setCurrentModel({ ...currentModel, model });
+        setShowModelMenu(false);
+    };
+
+    // Copy message to clipboard
+    const copyToClipboard = async (text, msgId) => {
+        await navigator.clipboard.writeText(text);
+        setCopiedId(msgId);
+        setTimeout(() => setCopiedId(null), 1500);
+    };
+
+    // Regenerate last response
+    const regenerateResponse = async () => {
+        if (chatHistory.length < 2) return;
+        const lastUserMsg = [...chatHistory].reverse().find(m => m.role === 'user');
+        if (lastUserMsg) {
+            // Remove last assistant message
+            setIsTyping(true);
+            try {
+                const persona = PERSONAS[selectedPersona];
+                const contextSummary = buildContextSummary();
+                const systemMessage = `${persona.systemPrompt}\n\nCurrent Project Context:\n- Project: ${contextSummary.project.name} (${contextSummary.project.type})\n- Description: ${contextSummary.project.description || 'No description'}\n- Assets: ${contextSummary.project.assetCount} planned`;
+
+                const response = await llm.complete(lastUserMsg.content, {
+                    systemPrompt: systemMessage,
+                    temperature,
+                    maxTokens: 1500
+                });
+
+                addMessage('assistant', response);
+            } catch (err) {
+                addMessage('assistant', `Error: ${err.message}`);
+            }
+            setIsTyping(false);
+        }
+    };
+
     async function handleSend() {
         if (!inputValue.trim() || isTyping) return;
 
@@ -83,7 +137,7 @@ ${contextSummary.attachedItems.map(item => `- [${item.type}] ${item.name}: ${ite
 
             const response = await llm.complete(userMessage, {
                 systemPrompt: systemMessage,
-                temperature: 0.7,
+                temperature,
                 maxTokens: 1500
             });
 
@@ -129,6 +183,8 @@ Use this configuration to initialize an AI agent with the same context.
     }
 
     const currentPersona = PERSONAS[selectedPersona];
+    const providers = llm.getProviders();
+    const availableModels = currentModel ? providers[currentModel.provider]?.models || [] : [];
 
     return (
         <>
@@ -239,6 +295,77 @@ Use this configuration to initialize an AI agent with the same context.
                         <button className="btn btn-ghost btn-icon" onClick={() => setIsPanelOpen(false)}>
                             <X size={18} />
                         </button>
+                    </div>
+                </div>
+
+                {/* Model & Temperature Bar */}
+                <div style={{
+                    padding: 'var(--space-xs) var(--space-md)',
+                    background: 'var(--color-bg-tertiary)',
+                    borderBottom: '1px solid var(--color-border-default)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 'var(--space-md)',
+                    fontSize: 'var(--font-size-xs)'
+                }}>
+                    {/* Model Selector */}
+                    <div style={{ position: 'relative', flex: 1 }}>
+                        <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setShowModelMenu(!showModelMenu)}
+                            style={{ width: '100%', justifyContent: 'space-between', fontSize: 'var(--font-size-xs)' }}
+                        >
+                            <span className="flex items-center gap-xs">
+                                <Cpu size={12} />
+                                {currentModel?.model || 'Loading...'}
+                            </span>
+                            <ChevronDown size={12} />
+                        </button>
+                        {showModelMenu && (
+                            <div style={{
+                                position: 'absolute',
+                                top: '100%',
+                                left: 0,
+                                right: 0,
+                                background: 'var(--color-bg-primary)',
+                                border: '1px solid var(--color-border-default)',
+                                borderRadius: 'var(--radius-md)',
+                                padding: 'var(--space-xs)',
+                                zIndex: 20,
+                                maxHeight: '200px',
+                                overflowY: 'auto'
+                            }}>
+                                {availableModels.map(model => (
+                                    <button
+                                        key={model}
+                                        className="btn btn-ghost btn-sm w-full"
+                                        style={{
+                                            justifyContent: 'flex-start',
+                                            background: model === currentModel?.model ? 'rgba(99, 102, 241, 0.1)' : undefined,
+                                            fontSize: 'var(--font-size-xs)'
+                                        }}
+                                        onClick={() => handleModelChange(model)}
+                                    >
+                                        {model}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Temperature Slider */}
+                    <div className="flex items-center gap-xs" title={`Temperature: ${temperature}`}>
+                        <Thermometer size={12} />
+                        <input
+                            type="range"
+                            min="0"
+                            max="1"
+                            step="0.1"
+                            value={temperature}
+                            onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                            style={{ width: '60px', accentColor: 'var(--color-accent-primary)' }}
+                        />
+                        <span className="text-muted" style={{ minWidth: '24px' }}>{temperature}</span>
                     </div>
                 </div>
 
