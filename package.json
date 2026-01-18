@@ -18,6 +18,7 @@
         "@vitejs/plugin-react": "^4.2.1",
         "electron": "^40.0.0",
         "electron-builder": "^26.4.0",
+        "png-to-ico": "^3.0.1",
         "vite": "^7.3.1"
     },
     "dependencies": {
@@ -26,9 +27,6 @@
         "lucide-react": "^0.303.0",
         "react": "^18.2.0",
         "react-dom": "^18.2.0"
-    },
-    "overrides": {
-        "tar": "^7.4.3"
     },
     "build": {
         "appId": "com.hytale.modplanner",
@@ -42,7 +40,8 @@
             "preload.js"
         ],
         "win": {
-            "target": "nsis"
+            "target": "nsis",
+            "icon": "build/icon.png"
         },
         "mac": {
             "target": "dmg"
