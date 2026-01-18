@@ -123,6 +123,75 @@ class LLMService {
         return this.complete(prompt, { systemPrompt, temperature: 0.2, maxTokens: 4000 });
     }
 
+    /**
+     * Chat with conversation history support
+     * @param {Array} messages - Array of {role: 'user'|'assistant'|'system', content: string}
+     * @param {Object} options - {temperature, maxTokens, systemPrompt}
+     */
+    async chat(messages, options = {}) {
+        if (!this.initialized) await this.init();
+        const { temperature = 0.7, maxTokens = 2000, systemPrompt = null } = options;
+
+        // Prepend system message if provided
+        const allMessages = [];
+        if (systemPrompt) {
+            allMessages.push({ role: 'system', content: systemPrompt });
+        }
+        allMessages.push(...messages.filter(m => m.role !== 'system'));
+
+        switch (this.provider) {
+            case 'openai': return this.chatOpenAI(allMessages, { temperature, maxTokens });
+            case 'anthropic': return this.chatAnthropic(allMessages, systemPrompt, { temperature, maxTokens });
+            case 'ollama': return this.chatOllama(allMessages, { temperature, maxTokens });
+            default: throw new Error(`Unknown provider: ${this.provider}`);
+        }
+    }
+
+    async chatOpenAI(messages, options) {
+        const response = await fetch(`${PROVIDERS.openai.baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+            body: JSON.stringify({ model: this.model, messages, temperature: options.temperature, max_tokens: options.maxTokens })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error?.message || `OpenAI API error: ${response.status}`);
+        }
+        const data = await response.json();
+        return data.choices[0]?.message?.content || '';
+    }
+
+    async chatAnthropic(messages, systemPrompt, options) {
+        const system = systemPrompt || messages.find(m => m.role === 'system')?.content || 'You are a helpful Hytale mod assistant.';
+        const userMessages = messages.filter(m => m.role !== 'system');
+
+        const response = await fetch(`${PROVIDERS.anthropic.baseUrl}/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' },
+            body: JSON.stringify({ model: this.model, max_tokens: options.maxTokens, system, messages: userMessages })
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error?.message || `Anthropic API error: ${response.status}`);
+        }
+        const data = await response.json();
+        return data.content[0]?.text || '';
+    }
+
+    async chatOllama(messages, options) {
+        const response = await fetch(`${PROVIDERS.ollama.baseUrl}/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: this.model, messages, stream: false, options: { temperature: options.temperature, num_predict: options.maxTokens } })
+        });
+
+        if (!response.ok) throw new Error(`Ollama API error: ${response.status}`);
+        const data = await response.json();
+        return data.message?.content || '';
+    }
+
     getProviders() { return PROVIDERS; }
     getCurrentConfig() { return { provider: this.provider, model: this.model, hasApiKey: !!this.apiKey }; }
 }
