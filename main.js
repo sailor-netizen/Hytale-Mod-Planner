@@ -93,8 +93,9 @@ function createWindow() {
         height: 900,
         minWidth: 1024,
         minHeight: 700,
-        titleBarStyle: 'hiddenInset',
+        title: 'Hytale Mod Planner',
         backgroundColor: '#0a0a0f',
+        icon: path.join(__dirname, 'build', 'icon.png'),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
