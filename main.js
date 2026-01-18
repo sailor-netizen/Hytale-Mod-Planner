@@ -12,6 +12,11 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const os = require('os');
 
+// Set AppUserModelId for Windows to ensure the icon shows correctly in the taskbar
+if (process.platform === 'win32') {
+    app.setAppUserModelId('com.hytale.modplanner');
+}
+
 // ============================================================================
 // PROCESS TRACKING & CLEANUP
 // ============================================================================
@@ -220,7 +225,7 @@ ipcMain.handle('app:isDev', () => !app.isPackaged);
  */
 ipcMain.handle('app:fetch-url', async (_, url, options = {}) => {
     try {
-        const fetch = (await import('node-fetch')).default;
+        // Native fetch is available in Node 18+
         const response = await fetch(url, {
             method: options.method || 'GET',
             headers: options.headers || {},
