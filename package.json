@@ -40,8 +40,12 @@
             "preload.js"
         ],
         "win": {
-            "target": "nsis",
-            "icon": "build/icon.png"
+            "target": [
+                "nsis",
+                "portable"
+            ],
+            "icon": "build/icon.png",
+            "forceCodeSigning": false
         },
         "mac": {
             "target": "dmg"

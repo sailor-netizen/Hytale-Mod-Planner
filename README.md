@@ -8,6 +8,8 @@
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
   [![Electron](https://img.shields.io/badge/Electron-v40.0.0-blue)](https://www.electronjs.org/)
   [![React](https://img.shields.io/badge/React-v18.2.0-61DAFB)](https://react.dev)
+
+  ## [⬇️ Download Latest Version](https://github.com/sailor-netizen/Hytale-Mod-Planner/releases)
 </div>
 
 ---
@@ -44,7 +46,14 @@ Simply click "Sign in with Google" to connect the AI.
 
 ## 🛠️ Installation & Setup
 
-### Prerequisites
+### 📦 Portable Version (Windows)
+For the easiest way to get started, download the portable version from the [Releases](https://github.com/sailor-netizen/Hytale-Mod-Planner/releases) page:
+1. Download `HytaleModPlanner-Portable.zip`.
+2. Extract the ZIP file.
+3. Run `Hytale Mod Planner.exe`.
+
+### 💻 Developer Setup
+#### Prerequisites
 - **Node.js**: v18 or higher
 - **npm**: v9 or higher
 
