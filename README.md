@@ -47,10 +47,10 @@ Simply click "Sign in with Google" to connect the AI.
 ## 🛠️ Installation & Setup
 
 ### 📦 Portable Version (Windows)
-For the easiest way to get started, download the portable version from the [Releases](https://github.com/sailor-netizen/Hytale-Mod-Planner/releases) page:
-1. Download `HytaleModPlanner-Portable.zip`.
-2. Extract the ZIP file.
-3. Run `Hytale Mod Planner.exe`.
+For the easiest way to get started, download the standalone executable from the [Releases](https://github.com/sailor-netizen/Hytale-Mod-Planner/releases) page:
+1. Download `Hytale Mod Planner 1.0.0.exe`.
+2. Move it to any folder you like.
+3. Double-click to run! No installation required.
 
 ### 💻 Developer Setup
 #### Prerequisites

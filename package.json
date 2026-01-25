@@ -40,12 +40,17 @@
             "preload.js"
         ],
         "win": {
-            "target": [
-                "nsis",
-                "portable"
-            ],
+            "target": "portable",
             "icon": "build/icon.png",
             "forceCodeSigning": false
+        },
+        "nsis": {
+            "oneClick": true,
+            "perMachine": false,
+            "allowToChangeInstallationDirectory": false,
+            "createDesktopShortcut": true,
+            "createStartMenuShortcut": true,
+            "shortcutName": "Hytale Mod Planner"
         },
         "mac": {
             "target": "dmg"
