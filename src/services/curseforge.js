@@ -84,6 +84,39 @@ class CurseForgeService {
         };
     }
 
+    /**
+     * Verify API key by making a minimal request
+     * @param {string} apiKey - Key to verify (uses stored key if not provided)
+     * @returns {Promise<{valid: boolean, error?: string}>}
+     */
+    async verifyKey(apiKey = null) {
+        const keyToTest = apiKey || this.apiKey;
+        if (!keyToTest) {
+            return { valid: false, error: 'No API key provided' };
+        }
+
+        try {
+            const response = await fetch(`${BASE_URL}/mods/search?gameId=432&pageSize=1`, {
+                headers: {
+                    'x-api-key': keyToTest,
+                    'Accept': 'application/json'
+                }
+            });
+
+            if (response.ok) {
+                return { valid: true };
+            } else if (response.status === 403) {
+                return { valid: false, error: 'Invalid or expired API key' };
+            } else if (response.status === 401) {
+                return { valid: false, error: 'Unauthorized - check API key' };
+            } else {
+                return { valid: false, error: `API error: ${response.status}` };
+            }
+        } catch (e) {
+            return { valid: false, error: `Network error: ${e.message}` };
+        }
+    }
+
     async isConfigured() {
         if (!this.apiKey) await this.init();
         return !!this.apiKey;

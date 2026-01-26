@@ -122,6 +122,42 @@ class SteamService {
         };
     }
 
+    /**
+     * Verify API key by making a minimal request
+     * @param {string} apiKey - Key to verify (uses stored key if not provided)
+     * @returns {Promise<{valid: boolean, error?: string}>}
+     */
+    async verifyKey(apiKey = null) {
+        const keyToTest = apiKey || this.apiKey;
+        if (!keyToTest) {
+            return { valid: false, error: 'No API key provided' };
+        }
+
+        try {
+            // Use RimWorld (294100) for testing since it has active workshop
+            const url = `${BASE_URL}/IPublishedFileService/QueryFiles/v1/?key=${keyToTest}&appid=294100&numperpage=1&query_type=9`;
+            const response = await fetch(url);
+
+            if (response.ok) {
+                const data = await response.json();
+                // Steam returns 200 even for bad keys, but response structure differs
+                if (data.response && (data.response.publishedfiledetails || data.response.total !== undefined)) {
+                    return { valid: true };
+                } else {
+                    return { valid: false, error: 'Invalid API key format' };
+                }
+            } else if (response.status === 403) {
+                return { valid: false, error: 'Invalid or expired API key' };
+            } else if (response.status === 401) {
+                return { valid: false, error: 'Unauthorized - check API key' };
+            } else {
+                return { valid: false, error: `API error: ${response.status}` };
+            }
+        } catch (e) {
+            return { valid: false, error: `Network error: ${e.message}` };
+        }
+    }
+
     async isConfigured() {
         if (!this.apiKey) await this.init();
         return !!this.apiKey;

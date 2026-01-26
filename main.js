@@ -282,109 +282,37 @@ try {
 }
 
 ipcMain.handle('app:exportZip', async (_, projectData) => {
+    // DEPRECATED: This handler is kept for backward compatibility.
+    // The frontend now generates files using blockbenchService and calls app:saveZip directly.
+    // This stub returns an error directing users to the new approach.
+    console.warn('[ZIP] app:exportZip is deprecated. Use app:saveZip with frontend-generated files.');
+    return {
+        success: false,
+        error: 'Legacy export disabled. Please update to use the new export system.'
+    };
+});
+
+// ============================================================================
+// IPC HANDLERS - GENERIC ZIP SAVE
+// ============================================================================
+
+ipcMain.handle('app:saveZip', async (_, files, defaultName = 'export.zip') => {
     if (!AdmZip) {
         return { success: false, error: 'adm-zip not installed' };
     }
 
     try {
         const zip = new AdmZip();
-        const modName = (projectData.name || 'hytale-mod').toLowerCase().replace(/[^a-z0-9-]/g, '-');
-        const idea = projectData.customIdea || {};
-        const assets = projectData.assets || [];
-        const customizations = projectData.customizations || {};
 
-        // 1. mod.json - Main manifest
-        const modJson = {
-            name: idea.name || modName,
-            version: customizations.descriptions?.version || '1.0.0',
-            description: idea.description || '',
-            author: customizations.descriptions?.author || 'Hytale Mod Planner',
-            license: customizations.descriptions?.license || 'MIT',
-            hytaleApiVersion: '1.0',
-            type: idea.type || 'modpack',
-            dependencies: [],
-            assets: assets.map(a => ({ name: a.name, category: a.category, type: a.type }))
-        };
-        zip.addFile(`${modName}/mod.json`, Buffer.from(JSON.stringify(modJson, null, 2), 'utf8'));
-
-        // 2. AGENTS.md - AI development guide
-        const agentsMd = `# ${idea.name || modName}
-## Development Guide
-
-### Overview
-${idea.description || 'No description provided.'}
-
-### Asset Requirements
-${assets.map(a => `- **${a.name}** (${a.category}/${a.type}) - Priority: ${a.priority}`).join('\n') || 'No assets defined.'}
-
-### Hytale Specifications
-- Models: .blockymodel (cuboids/planes only)
-- Animations: .blockyanim
-- Texel: 64px/unit avatars, 32px/unit blocks
-
-### Configuration
-${JSON.stringify(customizations, null, 2)}
-`;
-        zip.addFile(`${modName}/AGENTS.md`, Buffer.from(agentsMd, 'utf8'));
-
-        // 3. Directory structure placeholders
-        zip.addFile(`${modName}/src/server/.gitkeep`, Buffer.from(''));
-        zip.addFile(`${modName}/src/client/.gitkeep`, Buffer.from(''));
-        zip.addFile(`${modName}/assets/models/.gitkeep`, Buffer.from(''));
-        zip.addFile(`${modName}/assets/textures/.gitkeep`, Buffer.from(''));
-        zip.addFile(`${modName}/assets/animations/.gitkeep`, Buffer.from(''));
-        zip.addFile(`${modName}/data/.gitkeep`, Buffer.from(''));
-
-        // 4. Sample server plugin template
-        const serverTemplate = `package com.hytale.mods.${modName.replace(/-/g, '')};
-
-import com.hytale.server.plugin.Plugin;
-import com.hytale.server.plugin.PluginInfo;
-
-@PluginInfo(name = "${idea.name || modName}", version = "${customizations.descriptions?.version || '1.0.0'}")
-public class Main extends Plugin {
-    @Override
-    public void onEnable() {
-        getLogger().info("${idea.name || modName} loaded!");
-    }
-
-    @Override
-    public void onDisable() {
-        getLogger().info("${idea.name || modName} unloaded!");
-    }
-}
-`;
-        zip.addFile(`${modName}/src/server/Main.java`, Buffer.from(serverTemplate, 'utf8'));
-
-        // 5. Sample client script template
-        const clientTemplate = `// ${idea.name || modName} Client Script
-// Hytale Mod Planner Generated
-
-const ModName = "${idea.name || modName}";
-
-export function onLoad() {
-    console.log(\`[\${ModName}] Client script loaded\`);
-}
-
-export function onUnload() {
-    console.log(\`[\${ModName}] Client script unloaded\`);
-}
-`;
-        zip.addFile(`${modName}/src/client/main.js`, Buffer.from(clientTemplate, 'utf8'));
-
-        // 6. Generate placeholder model files for each model asset
-        for (const asset of assets.filter(a => a.category === 'model')) {
-            const modelJson = {
-                format_version: '1.0',
-                description: { identifier: asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_') },
-                geometry: { bones: [{ name: 'root', pivot: [0, 0, 0], cubes: [] }] }
-            };
-            zip.addFile(`${modName}/assets/models/${asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_')}.blockymodel`, Buffer.from(JSON.stringify(modelJson, null, 2), 'utf8'));
+        // Add each file to the archive
+        for (const file of files) {
+            if (!file.path || file.content === undefined) continue;
+            zip.addFile(file.path, Buffer.from(file.content, 'utf8'));
         }
 
-        // Save dialog
+        // Show save dialog
         const result = await dialog.showSaveDialog(mainWindow, {
-            defaultPath: `${modName}.zip`,
+            defaultPath: defaultName,
             filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
         });
 
@@ -393,10 +321,10 @@ export function onUnload() {
         }
 
         zip.writeZip(result.filePath);
-        console.log(`[ZIP] Exported to ${result.filePath}`);
+        console.log(`[ZIP] Saved to ${result.filePath}`);
         return { success: true, filePath: result.filePath };
     } catch (e) {
-        console.error('[ZIP] Export failed:', e.message);
+        console.error('[ZIP] Save failed:', e.message);
         return { success: false, error: e.message };
     }
 });

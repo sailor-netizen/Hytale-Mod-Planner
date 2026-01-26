@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { Box, Image, Film, FileCode, ChevronLeft, ChevronRight, Download, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Box, Image, Film, FileCode, ChevronLeft, ChevronRight, Download, Maximize2, ZoomIn, ZoomOut, Upload, Grid, Eye } from 'lucide-react';
 import blockbench from '@services/blockbenchService';
+import ModelViewer from './ModelViewer';
+import TimelineControl from './TimelineControl';
 
 const ASSET_ICONS = {
     model: Box,
@@ -9,9 +11,24 @@ const ASSET_ICONS = {
     data: FileCode
 };
 
+// Background mode presets
+const BG_MODES = {
+    checker: 'repeating-conic-gradient(#333 0% 25%, #222 0% 50%) 50% / 16px 16px',
+    dark: '#1a1a2e',
+    light: '#e0e0e0'
+};
+
 function AssetPreview({ asset, onClose }) {
     const [zoom, setZoom] = useState(1);
     const [activeTab, setActiveTab] = useState('preview');
+
+    // Texture preview state
+    const [textureData, setTextureData] = useState(null);
+    const [textureDimensions, setTextureDimensions] = useState({ w: 0, h: 0 });
+    const [textureFileSize, setTextureFileSize] = useState(0);
+    const [isTiled, setIsTiled] = useState(false);
+    const [bgMode, setBgMode] = useState('checker');
+    const fileInputRef = useRef(null);
 
     if (!asset) {
         return (
@@ -26,84 +43,197 @@ function AssetPreview({ asset, onClose }) {
     const Icon = ASSET_ICONS[asset.category] || Box;
 
     function renderModelPreview() {
-        // Generate a sample model structure
-        const model = blockbench.generateModel({
-            name: asset.name,
-            identifier: asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_')
-        });
+        // Generate model structure based on asset type
+        let model;
+        if (asset.type === 'character' || asset.type === 'humanoid') {
+            model = blockbench.generateHumanoid(asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_'));
+        } else if (asset.type === 'block' || asset.type === 'item') {
+            model = blockbench.generateBlock(asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), 16);
+        } else {
+            model = blockbench.generateModel({
+                name: asset.name,
+                identifier: asset.name.toLowerCase().replace(/[^a-z0-9]/g, '_')
+            });
+        }
 
         return (
             <div>
-                {/* 3D Placeholder - could integrate Three.js later */}
-                <div style={{
-                    background: 'var(--color-bg-primary)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: 'var(--space-xl)',
-                    marginBottom: 'var(--space-md)',
-                    minHeight: '300px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'column',
-                    border: '2px dashed var(--color-border-default)'
-                }}>
-                    <Box size={64} style={{ color: 'var(--color-accent-primary)', marginBottom: 'var(--space-md)' }} />
-                    <p className="text-muted">3D Preview (Coming Soon)</p>
-                    <p className="text-sm text-muted">Bones: {model.geometry.bones.length}</p>
-                </div>
+                {/* 3D Model Viewer */}
+                <ModelViewer model={model} height={400} />
 
-                {/* Model JSON Preview */}
-                <div style={{
-                    background: 'var(--color-bg-tertiary)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: 'var(--space-md)',
-                    maxHeight: '300px',
-                    overflow: 'auto',
-                    fontFamily: 'monospace',
-                    fontSize: 'var(--font-size-xs)'
-                }}>
-                    <pre style={{ margin: 0 }}>{JSON.stringify(model, null, 2)}</pre>
-                </div>
+                {/* Model JSON Preview (collapsible) */}
+                <details style={{ marginTop: 'var(--space-md)' }}>
+                    <summary className="text-sm text-muted" style={{ cursor: 'pointer' }}>View JSON Data</summary>
+                    <div style={{
+                        background: 'var(--color-bg-tertiary)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: 'var(--space-md)',
+                        maxHeight: '200px',
+                        overflow: 'auto',
+                        fontFamily: 'monospace',
+                        fontSize: 'var(--font-size-xs)',
+                        marginTop: 'var(--space-sm)'
+                    }}>
+                        <pre style={{ margin: 0 }}>{JSON.stringify(model, null, 2)}</pre>
+                    </div>
+                </details>
             </div>
         );
     }
 
     function renderTexturePreview() {
-        // Placeholder texture grid
-        const size = parseInt(asset.specifications?.size) || 64;
+        const defaultSize = parseInt(asset.specifications?.size) || 64;
+        const displayW = textureData ? textureDimensions.w : defaultSize;
+        const displayH = textureData ? textureDimensions.h : defaultSize;
+
+        const handleFileUpload = (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+
+            setTextureFileSize(file.size);
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const dataUrl = event.target.result;
+                setTextureData(dataUrl);
+
+                // Get actual dimensions
+                const img = new window.Image();
+                img.onload = () => {
+                    setTextureDimensions({ w: img.naturalWidth, h: img.naturalHeight });
+                };
+                img.src = dataUrl;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        const cycleBgMode = () => {
+            const modes = Object.keys(BG_MODES);
+            const currentIndex = modes.indexOf(bgMode);
+            setBgMode(modes[(currentIndex + 1) % modes.length]);
+        };
+
+        const formatFileSize = (bytes) => {
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        };
 
         return (
-            <div style={{ textAlign: 'center' }}>
+            <div>
+                {/* Hidden file input */}
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    onChange={handleFileUpload}
+                    style={{ display: 'none' }}
+                />
+
+                {/* Preview Area */}
                 <div style={{
-                    display: 'inline-block',
-                    background: 'repeating-conic-gradient(#333 0% 25%, #222 0% 50%) 50% / 16px 16px',
+                    background: BG_MODES[bgMode],
                     borderRadius: 'var(--radius-md)',
-                    padding: 'var(--space-md)',
-                    marginBottom: 'var(--space-md)'
+                    padding: 'var(--space-lg)',
+                    marginBottom: 'var(--space-md)',
+                    minHeight: '300px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden'
                 }}>
-                    <div style={{
-                        width: `${Math.min(size * zoom, 512)}px`,
-                        height: `${Math.min(size * zoom, 512)}px`,
-                        background: 'var(--gradient-primary)',
-                        borderRadius: 'var(--radius-sm)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 'var(--font-size-xl)',
-                        fontWeight: 'bold',
-                        color: 'white'
-                    }}>
-                        {size}×{size}
-                    </div>
+                    {textureData ? (
+                        isTiled ? (
+                            // Tiled mode: Repeat pattern
+                            <div style={{
+                                width: '100%',
+                                height: '300px',
+                                backgroundImage: `url(${textureData})`,
+                                backgroundRepeat: 'repeat',
+                                backgroundSize: `${displayW * zoom}px ${displayH * zoom}px`,
+                                imageRendering: 'pixelated'
+                            }} />
+                        ) : (
+                            // Single image mode
+                            <img
+                                src={textureData}
+                                alt="Texture preview"
+                                style={{
+                                    width: `${displayW * zoom}px`,
+                                    height: `${displayH * zoom}px`,
+                                    imageRendering: 'pixelated',
+                                    maxWidth: '100%',
+                                    maxHeight: '400px',
+                                    objectFit: 'contain'
+                                }}
+                            />
+                        )
+                    ) : (
+                        // Placeholder upload zone
+                        <div
+                            onClick={() => fileInputRef.current?.click()}
+                            style={{
+                                width: `${Math.min(defaultSize * zoom, 256)}px`,
+                                height: `${Math.min(defaultSize * zoom, 256)}px`,
+                                border: '2px dashed var(--color-border-default)',
+                                borderRadius: 'var(--radius-md)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                background: 'rgba(255,255,255,0.05)'
+                            }}
+                        >
+                            <Upload size={32} style={{ color: 'var(--color-text-muted)', marginBottom: 'var(--space-sm)' }} />
+                            <span className="text-sm text-muted">Click to upload texture</span>
+                            <span className="text-xs text-muted" style={{ marginTop: 'var(--space-xs)' }}>{defaultSize}×{defaultSize} recommended</span>
+                        </div>
+                    )}
                 </div>
 
-                <div className="flex items-center justify-center gap-md">
-                    <button className="btn btn-ghost btn-icon" onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>
-                        <ZoomOut size={18} />
+                {/* Metadata Row */}
+                {textureData && (
+                    <div className="flex items-center justify-center gap-md mb-md">
+                        <span className="badge">{displayW}×{displayH}</span>
+                        <span className="badge">{formatFileSize(textureFileSize)}</span>
+                    </div>
+                )}
+
+                {/* Controls */}
+                <div className="flex items-center justify-center gap-md flex-wrap">
+                    {/* Upload */}
+                    <button className="btn btn-secondary btn-sm" onClick={() => fileInputRef.current?.click()}>
+                        <Upload size={14} /> {textureData ? 'Replace' : 'Upload'}
                     </button>
-                    <span className="text-sm">{Math.round(zoom * 100)}%</span>
-                    <button className="btn btn-ghost btn-icon" onClick={() => setZoom(Math.min(4, zoom + 0.25))}>
-                        <ZoomIn size={18} />
+
+                    {/* Zoom */}
+                    <div className="flex items-center gap-xs">
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setZoom(Math.max(0.5, zoom - 0.5))}>
+                            <ZoomOut size={16} />
+                        </button>
+                        <span className="text-sm" style={{ minWidth: '50px', textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setZoom(Math.min(8, zoom + 0.5))}>
+                            <ZoomIn size={16} />
+                        </button>
+                    </div>
+
+                    {/* Tile Toggle */}
+                    <button
+                        className={`btn btn-sm ${isTiled ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => setIsTiled(!isTiled)}
+                        title="Toggle tiled view"
+                    >
+                        <Grid size={14} /> Tile
+                    </button>
+
+                    {/* Background Toggle */}
+                    <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={cycleBgMode}
+                        title="Cycle background"
+                    >
+                        <Eye size={14} /> BG: {bgMode}
                     </button>
                 </div>
             </div>
@@ -111,58 +241,52 @@ function AssetPreview({ asset, onClose }) {
     }
 
     function renderAnimationPreview() {
+        // Animation metadata
+        const animName = asset.name || 'Untitled Animation';
+        const animDuration = asset.specifications?.duration || 2.0;
+
         return (
-            <div style={{ textAlign: 'center' }}>
-                <div style={{
-                    background: 'var(--color-bg-primary)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: 'var(--space-xl)',
-                    marginBottom: 'var(--space-md)',
-                    minHeight: '200px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'column',
-                    border: '2px dashed var(--color-border-default)'
-                }}>
-                    <Film size={48} style={{ color: 'var(--color-accent-primary)', marginBottom: 'var(--space-md)' }} />
-                    <p className="text-muted">Animation Timeline (Coming Soon)</p>
+            <div>
+                {/* Animation Info Header */}
+                <div className="card mb-md" style={{ padding: 'var(--space-md)' }}>
+                    <div className="flex items-center gap-md">
+                        <div style={{
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: 'var(--radius-md)',
+                            background: 'var(--gradient-primary)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                        }}>
+                            <Film size={24} style={{ color: 'white' }} />
+                        </div>
+                        <div>
+                            <h4 style={{ marginBottom: 'var(--space-xs)' }}>{animName}</h4>
+                            <div className="flex gap-sm">
+                                <span className="badge">Duration: {animDuration}s</span>
+                                <span className="badge">Loop: Yes</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
-                {/* Simple timeline placeholder */}
-                <div style={{
-                    background: 'var(--color-bg-tertiary)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: 'var(--space-md)',
-                    height: '60px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-sm)'
-                }}>
-                    <div style={{
-                        width: '12px',
-                        height: '12px',
-                        borderRadius: '50%',
-                        background: 'var(--color-accent-primary)'
-                    }} />
-                    <div style={{
-                        flex: 1,
-                        height: '4px',
-                        background: 'var(--color-border-default)',
-                        borderRadius: 'var(--radius-full)',
-                        position: 'relative'
-                    }}>
-                        <div style={{
-                            position: 'absolute',
-                            left: '30%',
-                            width: '8px',
-                            height: '16px',
-                            background: 'var(--color-accent-primary)',
-                            borderRadius: 'var(--radius-sm)',
-                            top: '-6px'
-                        }} />
+                {/* Timeline Control */}
+                <TimelineControl duration={animDuration} />
+
+                {/* Bone Tracks Placeholder */}
+                <div className="card mt-md" style={{ padding: 'var(--space-md)' }}>
+                    <h5 style={{ marginBottom: 'var(--space-sm)', color: 'var(--color-text-muted)' }}>Bone Tracks (Coming Soon)</h5>
+                    <div className="text-sm text-muted">
+                        <p>Individual bone keyframe editing will be available in a future update.</p>
+                        <ul style={{ marginTop: 'var(--space-sm)', paddingLeft: 'var(--space-lg)' }}>
+                            <li>root</li>
+                            <li>body</li>
+                            <li>head</li>
+                            <li>leftArm / rightArm</li>
+                            <li>leftLeg / rightLeg</li>
+                        </ul>
                     </div>
-                    <span className="text-sm text-muted">0:00 / 1:00</span>
                 </div>
             </div>
         );

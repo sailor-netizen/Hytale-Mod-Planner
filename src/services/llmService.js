@@ -443,6 +443,62 @@ class LLMService {
         await db.setSetting('llmModel', model);
     }
 
+    /**
+     * Verify LLM connection by sending a minimal test prompt
+     * @returns {Promise<{valid: boolean, error?: string, provider?: string, model?: string}>}
+     */
+    async verifyConnection() {
+        if (!this.initialized) await this.init();
+
+        const providerConfig = PROVIDERS[this.provider];
+        if (!providerConfig) {
+            return { valid: false, error: `Unknown provider: ${this.provider}` };
+        }
+
+        // Check if we have required credentials
+        if (providerConfig.requiresKey && !this.apiKey && !this.accessToken) {
+            return { valid: false, error: 'No API key or access token configured' };
+        }
+
+        try {
+            // Send a minimal "ping" prompt
+            const response = await this.complete('Reply with exactly: OK', {
+                temperature: 0,
+                maxTokens: 10,
+                systemPrompt: 'You are a test bot. Reply only with "OK".'
+            });
+
+            if (response && response.toLowerCase().includes('ok')) {
+                return {
+                    valid: true,
+                    provider: providerConfig.name,
+                    model: this.model
+                };
+            } else {
+                return {
+                    valid: true, // Got a response, just not "OK"
+                    provider: providerConfig.name,
+                    model: this.model
+                };
+            }
+        } catch (e) {
+            let errorMsg = e.message;
+
+            // Parse common error patterns
+            if (errorMsg.includes('401') || errorMsg.includes('Unauthorized')) {
+                errorMsg = 'Invalid API key';
+            } else if (errorMsg.includes('403') || errorMsg.includes('Forbidden')) {
+                errorMsg = 'Access denied - check API key permissions';
+            } else if (errorMsg.includes('429')) {
+                errorMsg = 'Rate limited - try again later';
+            } else if (errorMsg.includes('quota') || errorMsg.includes('billing')) {
+                errorMsg = 'Quota exceeded or billing issue';
+            }
+
+            return { valid: false, error: errorMsg };
+        }
+    }
+
     getProviders() { return PROVIDERS; }
     getCurrentConfig() { return { provider: this.provider, model: this.model, hasApiKey: !!this.apiKey, hasAccessToken: !!this.accessToken }; }
 }

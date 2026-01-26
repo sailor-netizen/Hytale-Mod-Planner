@@ -195,14 +195,25 @@ function App() {
                             Dashboard
                         </h3>
 
-                        {/* Dashboard placeholder items */}
-                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => goToStep(0)}>
+                        <button
+                            className={`btn w-full ${currentStep === 0 ? 'btn-primary' : 'btn-ghost'}`}
+                            style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }}
+                            onClick={() => goToStep(0)}
+                        >
                             <FolderOpen size={18} />Projects
                         </button>
-                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => setCurrentStep('library')}>
+                        <button
+                            className={`btn w-full ${currentStep === 'library' ? 'btn-primary' : 'btn-ghost'}`}
+                            style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }}
+                            onClick={() => setCurrentStep('library')}
+                        >
                             <Archive size={18} />Asset Library
                         </button>
-                        <button className="btn btn-ghost w-full" style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }} onClick={() => setCurrentStep('insights')}>
+                        <button
+                            className={`btn w-full ${currentStep === 'insights' ? 'btn-primary' : 'btn-ghost'}`}
+                            style={{ justifyContent: 'flex-start', marginBottom: 'var(--space-xs)' }}
+                            onClick={() => setCurrentStep('insights')}
+                        >
                             <TrendingUp size={18} />Insights Hub
                         </button>
                     </div>

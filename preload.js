@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         getVersion: () => ipcRenderer.invoke('app:getVersion'),
         isDev: () => ipcRenderer.invoke('app:isDev'),
         exportZip: (projectData) => ipcRenderer.invoke('app:exportZip', projectData),
+        saveZip: (files, defaultName) => ipcRenderer.invoke('app:saveZip', files, defaultName),
         fetchUrl: (url, options) => ipcRenderer.invoke('app:fetch-url', url, options)
     },
 

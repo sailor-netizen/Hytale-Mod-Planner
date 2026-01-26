@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { X, Key, Database, Bot, Server, Trash2, Save, Check, AlertCircle, Zap } from 'lucide-react';
+import { X, Key, Database, Bot, Server, Trash2, Save, Check, AlertCircle, Zap, Eye, EyeOff, Loader, Plug, List, ChevronDown, ChevronUp } from 'lucide-react';
 import db from '@services/localDatabase';
 import llm from '@services/llmService';
+import curseforge from '@services/curseforge';
+import steam from '@services/steam';
+import mcp from '@services/mcpClient';
 
 const LLM_PROVIDERS = [
     { id: 'openai', name: 'OpenAI', models: ['gpt-4o', 'gpt-4-turbo', 'gpt-4', 'gpt-3.5-turbo'], requiresKey: true },
@@ -26,6 +29,29 @@ function SettingsPanel({ onClose }) {
     const [authLoading, setAuthLoading] = useState(false);
     const [saved, setSaved] = useState(false);
     const [dataDir, setDataDir] = useState('');
+
+    // Verification state
+    const [verification, setVerification] = useState({
+        curseforge: { status: 'idle', message: '' },
+        steam: { status: 'idle', message: '' },
+        llm: { status: 'idle', message: '' }
+    });
+
+    // Show/hide password toggles
+    const [showKeys, setShowKeys] = useState({
+        curseforge: false,
+        steam: false,
+        llm: false
+    });
+
+    // MCP connection state
+    const [mcpInfo, setMcpInfo] = useState({
+        status: 'idle', // idle, loading, connected, error
+        message: '',
+        capabilities: [],
+        tools: [],
+        showTools: false
+    });
 
     useEffect(() => { loadSettings(); }, []);
 
@@ -57,8 +83,112 @@ function SettingsPanel({ onClose }) {
     }
 
     async function clearCache() { await db.init(); await db.cacheClear(); alert('Cache cleared!'); }
-    const updateSetting = (k, v) => setSettings(prev => ({ ...prev, [k]: v }));
+    const updateSetting = (k, v) => {
+        setSettings(prev => ({ ...prev, [k]: v }));
+        // Reset verification status when key changes
+        if (k === 'curseforgeApiKey') setVerification(prev => ({ ...prev, curseforge: { status: 'idle', message: '' } }));
+        if (k === 'steamApiKey') setVerification(prev => ({ ...prev, steam: { status: 'idle', message: '' } }));
+        if (k === 'llmApiKey') setVerification(prev => ({ ...prev, llm: { status: 'idle', message: '' } }));
+    };
     const currentProvider = LLM_PROVIDERS.find(p => p.id === settings.llmProvider);
+
+    async function handleVerify(service) {
+        setVerification(prev => ({ ...prev, [service]: { status: 'loading', message: 'Verifying...' } }));
+
+        try {
+            let result;
+            if (service === 'curseforge') {
+                result = await curseforge.verifyKey(settings.curseforgeApiKey);
+            } else if (service === 'steam') {
+                result = await steam.verifyKey(settings.steamApiKey);
+            } else if (service === 'llm') {
+                // First save current settings to the service
+                await llm.setProvider(settings.llmProvider, settings.llmModel, settings.llmApiKey, settings.llmAccessToken);
+                result = await llm.verifyConnection();
+            }
+
+            if (result.valid) {
+                setVerification(prev => ({ ...prev, [service]: { status: 'valid', message: result.model ? `Connected (${result.model})` : 'Verified!' } }));
+            } else {
+                setVerification(prev => ({ ...prev, [service]: { status: 'invalid', message: result.error || 'Verification failed' } }));
+            }
+        } catch (e) {
+            setVerification(prev => ({ ...prev, [service]: { status: 'invalid', message: e.message } }));
+        }
+    }
+
+    async function handleConnectMCP() {
+        setMcpInfo(prev => ({ ...prev, status: 'loading', message: '' }));
+
+        try {
+            // Update endpoint and connect
+            await mcp.setEndpoint(settings.mcpEndpoint);
+            const connected = await mcp.connect();
+
+            if (connected) {
+                // Get capabilities from the service
+                const status = mcp.getStatus();
+
+                // Try to list available tools
+                let tools = [];
+                try {
+                    const toolsResult = await mcp.listTools();
+                    tools = toolsResult?.tools || toolsResult || [];
+                } catch {
+                    // Tools listing not supported, that's okay
+                }
+
+                setMcpInfo({
+                    status: 'connected',
+                    message: '',
+                    capabilities: status.capabilities || ['Connected'],
+                    tools: Array.isArray(tools) ? tools : [],
+                    showTools: false
+                });
+            } else {
+                setMcpInfo({
+                    status: 'error',
+                    message: 'Failed to connect to MCP server',
+                    capabilities: [],
+                    tools: [],
+                    showTools: false
+                });
+            }
+        } catch (e) {
+            setMcpInfo({
+                status: 'error',
+                message: e.message || 'Connection failed',
+                capabilities: [],
+                tools: [],
+                showTools: false
+            });
+        }
+    }
+
+    function renderVerifyButton(service, keyValue) {
+        const v = verification[service];
+        const isLoading = v.status === 'loading';
+        const isValid = v.status === 'valid';
+        const isInvalid = v.status === 'invalid';
+
+        return (
+            <div className="flex items-center gap-sm mt-xs">
+                <button
+                    className={`btn btn-sm ${isValid ? 'btn-success' : isInvalid ? 'btn-danger' : 'btn-secondary'}`}
+                    onClick={() => handleVerify(service)}
+                    disabled={!keyValue || isLoading}
+                >
+                    {isLoading ? <><Loader size={14} className="animate-spin" /> Checking...</> :
+                        isValid ? <><Check size={14} /> Verified</> :
+                            isInvalid ? <><AlertCircle size={14} /> Retry</> :
+                                'Verify'}
+                </button>
+                {v.message && v.status !== 'loading' && (
+                    <span className={`text-xs ${isValid ? 'text-success' : 'text-danger'}`}>{v.message}</span>
+                )}
+            </div>
+        );
+    }
 
     async function handleGoogleLogin() {
         setAuthLoading(true);
@@ -110,10 +240,60 @@ function SettingsPanel({ onClose }) {
 
                 <div style={{ flex: 1, overflow: 'auto' }}>
                     {activeTab === 'api' && (
-                        <div>
-                            <div className="input-group mb-md"><label className="input-label">CurseForge API Key</label><input type="password" className="input" value={settings.curseforgeApiKey} onChange={(e) => updateSetting('curseforgeApiKey', e.target.value)} placeholder="Enter CurseForge key" /><p className="text-sm text-muted mt-xs">Get from <a href="https://console.curseforge.com" target="_blank" rel="noopener noreferrer">console.curseforge.com</a></p></div>
-                            <div className="input-group mb-md"><label className="input-label">Steam Web API Key</label><input type="password" className="input" value={settings.steamApiKey} onChange={(e) => updateSetting('steamApiKey', e.target.value)} placeholder="Enter Steam key" /></div>
-                            <div className="card" style={{ background: 'rgba(16, 185, 129, 0.1)', borderColor: 'var(--color-accent-success)' }}><div className="flex items-center gap-sm"><Check size={18} style={{ color: 'var(--color-accent-success)' }} /><p className="text-sm">Modrinth API is free!</p></div></div>
+                        <div className="space-y-md">
+                            {/* CurseForge */}
+                            <div className="input-group">
+                                <label className="input-label">CurseForge API Key</label>
+                                <div className="flex gap-xs">
+                                    <input
+                                        type={showKeys.curseforge ? 'text' : 'password'}
+                                        className="input flex-1"
+                                        value={settings.curseforgeApiKey}
+                                        onChange={(e) => updateSetting('curseforgeApiKey', e.target.value)}
+                                        placeholder="Enter CurseForge key"
+                                    />
+                                    <button
+                                        className="btn btn-ghost btn-icon"
+                                        onClick={() => setShowKeys(p => ({ ...p, curseforge: !p.curseforge }))}
+                                        title={showKeys.curseforge ? 'Hide' : 'Show'}
+                                    >
+                                        {showKeys.curseforge ? <EyeOff size={18} /> : <Eye size={18} />}
+                                    </button>
+                                </div>
+                                <p className="text-sm text-muted mt-xs">Get from <a href="https://console.curseforge.com" target="_blank" rel="noopener noreferrer">console.curseforge.com</a></p>
+                                {renderVerifyButton('curseforge', settings.curseforgeApiKey)}
+                            </div>
+
+                            {/* Steam */}
+                            <div className="input-group">
+                                <label className="input-label">Steam Web API Key</label>
+                                <div className="flex gap-xs">
+                                    <input
+                                        type={showKeys.steam ? 'text' : 'password'}
+                                        className="input flex-1"
+                                        value={settings.steamApiKey}
+                                        onChange={(e) => updateSetting('steamApiKey', e.target.value)}
+                                        placeholder="Enter Steam key"
+                                    />
+                                    <button
+                                        className="btn btn-ghost btn-icon"
+                                        onClick={() => setShowKeys(p => ({ ...p, steam: !p.steam }))}
+                                        title={showKeys.steam ? 'Hide' : 'Show'}
+                                    >
+                                        {showKeys.steam ? <EyeOff size={18} /> : <Eye size={18} />}
+                                    </button>
+                                </div>
+                                <p className="text-sm text-muted mt-xs">Get from <a href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener noreferrer">steamcommunity.com/dev/apikey</a></p>
+                                {renderVerifyButton('steam', settings.steamApiKey)}
+                            </div>
+
+                            {/* Modrinth info */}
+                            <div className="card" style={{ background: 'rgba(16, 185, 129, 0.1)', borderColor: 'var(--color-accent-success)' }}>
+                                <div className="flex items-center gap-sm">
+                                    <Check size={18} style={{ color: 'var(--color-accent-success)' }} />
+                                    <p className="text-sm">Modrinth API is free - no key required!</p>
+                                </div>
+                            </div>
                         </div>
                     )}
 
@@ -136,7 +316,23 @@ function SettingsPanel({ onClose }) {
                             {currentProvider?.requiresKey && (
                                 <div className="input-group">
                                     <label className="input-label">{currentProvider.authType === 'google' ? 'Google API Key' : 'API Key'}</label>
-                                    <input type="password" className="input" value={settings.llmApiKey} onChange={(e) => updateSetting('llmApiKey', e.target.value)} placeholder={`Enter ${currentProvider?.name} key`} />
+                                    <div className="flex gap-xs">
+                                        <input
+                                            type={showKeys.llm ? 'text' : 'password'}
+                                            className="input flex-1"
+                                            value={settings.llmApiKey}
+                                            onChange={(e) => updateSetting('llmApiKey', e.target.value)}
+                                            placeholder={`Enter ${currentProvider?.name} key`}
+                                        />
+                                        <button
+                                            className="btn btn-ghost btn-icon"
+                                            onClick={() => setShowKeys(p => ({ ...p, llm: !p.llm }))}
+                                            title={showKeys.llm ? 'Hide' : 'Show'}
+                                        >
+                                            {showKeys.llm ? <EyeOff size={18} /> : <Eye size={18} />}
+                                        </button>
+                                    </div>
+                                    {renderVerifyButton('llm', settings.llmApiKey || settings.llmAccessToken)}
                                     {currentProvider.authType === 'google' && (
                                         <div className="mt-sm pt-sm border-t border-color-border-default">
                                             <div className="flex items-center justify-between mb-sm">
@@ -184,7 +380,82 @@ function SettingsPanel({ onClose }) {
                                 <div className="card" style={{ background: 'rgba(251, 146, 60, 0.1)' }}><div className="flex items-center gap-sm"><AlertCircle size={18} style={{ color: 'rgb(251, 146, 60)' }} /><p className="text-sm">OpenRouter aggregates many models. Get your key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a></p></div></div>
                             )}
 
-                            <div className="input-group mt-lg"><label className="input-label">MCP Server Endpoint (Optional)</label><input type="text" className="input" value={settings.mcpEndpoint} onChange={(e) => updateSetting('mcpEndpoint', e.target.value)} placeholder="http://localhost:3000" /></div>
+                            <div className="input-group mt-lg">
+                                <label className="input-label">MCP Server Endpoint (Optional)</label>
+                                <div className="flex gap-xs">
+                                    <input
+                                        type="text"
+                                        className="input flex-1"
+                                        value={settings.mcpEndpoint}
+                                        onChange={(e) => {
+                                            updateSetting('mcpEndpoint', e.target.value);
+                                            setMcpInfo(prev => ({ ...prev, status: 'idle', message: '', capabilities: [], tools: [] }));
+                                        }}
+                                        placeholder="http://localhost:3000"
+                                    />
+                                    <button
+                                        className={`btn btn-sm ${mcpInfo.status === 'connected' ? 'btn-success' : mcpInfo.status === 'error' ? 'btn-danger' : 'btn-secondary'}`}
+                                        onClick={handleConnectMCP}
+                                        disabled={!settings.mcpEndpoint || mcpInfo.status === 'loading'}
+                                    >
+                                        {mcpInfo.status === 'loading' ? <><Loader size={14} className="animate-spin" /> Connecting...</> :
+                                            mcpInfo.status === 'connected' ? <><Check size={14} /> Connected</> :
+                                                mcpInfo.status === 'error' ? <><AlertCircle size={14} /> Retry</> :
+                                                    <><Plug size={14} /> Connect</>}
+                                    </button>
+                                </div>
+                                <p className="text-sm text-muted mt-xs">Connect to an MCP server for enhanced agent capabilities</p>
+
+                                {/* MCP Connection Info */}
+                                {mcpInfo.status === 'error' && mcpInfo.message && (
+                                    <div className="card mt-sm" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: 'var(--color-accent-danger)' }}>
+                                        <p className="text-sm text-danger">{mcpInfo.message}</p>
+                                    </div>
+                                )}
+
+                                {mcpInfo.status === 'connected' && (
+                                    <div className="card mt-sm" style={{ background: 'rgba(16, 185, 129, 0.1)', borderColor: 'var(--color-accent-success)' }}>
+                                        <div className="flex items-center justify-between mb-sm">
+                                            <div className="flex items-center gap-sm">
+                                                <Plug size={18} style={{ color: 'var(--color-accent-success)' }} />
+                                                <span className="text-sm font-bold">MCP Server Active</span>
+                                            </div>
+                                            <div className="flex gap-xs">
+                                                {mcpInfo.capabilities.map(cap => (
+                                                    <span key={cap} className="badge badge-success">{cap}</span>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {mcpInfo.tools.length > 0 && (
+                                            <div>
+                                                <button
+                                                    className="btn btn-ghost btn-sm w-full flex items-center justify-between"
+                                                    onClick={() => setMcpInfo(prev => ({ ...prev, showTools: !prev.showTools }))}
+                                                >
+                                                    <span className="flex items-center gap-sm">
+                                                        <List size={14} />
+                                                        Available Tools ({mcpInfo.tools.length})
+                                                    </span>
+                                                    {mcpInfo.showTools ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                                                </button>
+
+                                                {mcpInfo.showTools && (
+                                                    <div className="mt-sm" style={{ maxHeight: '150px', overflow: 'auto' }}>
+                                                        <div className="flex flex-wrap gap-xs">
+                                                            {mcpInfo.tools.map(tool => (
+                                                                <span key={tool.name} className="badge" title={tool.description}>
+                                                                    {tool.name}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     )}
 
